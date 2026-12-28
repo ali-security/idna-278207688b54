@@ -1,5 +1,6 @@
 #!/usr/bin/env python
 
+import time
 import unittest
 
 import idna
@@ -177,6 +178,30 @@ class IDNATests(unittest.TestCase):
         self.assertFalse(idna.valid_contextj(latin + zwj, 1)) # No preceding Virama
         self.assertTrue(idna.valid_contextj(virama + zwj, 1)) # Preceding Virama
 
+        # RFC 5892 Appendix A.1 joining-type rule: only transparent (T)
+        # codepoints may separate the joiner from its L/D and R/D neighbours
+        beh = u'\u0628' # Joining_Type D
+        grave = u'\u0300' # Joining_Type T
+        self.assertTrue(idna.valid_contextj(beh + zwnj + beh, 1))
+        self.assertTrue(idna.valid_contextj(beh + grave + zwnj + grave + beh, 2))
+        self.assertFalse(idna.valid_contextj(beh + latin + zwnj + beh, 2))
+        self.assertFalse(idna.valid_contextj(beh + zwnj + latin + beh, 1))
+        self.assertFalse(idna.valid_contextj(beh + zwnj + zwnj + beh, 1))
+        self.assertFalse(idna.valid_contextj(beh + zwnj + zwnj + beh, 2))
+
+        # Unknown codepoint adjacent to a joiner is reported as an IDNAError
+        self.assertRaises(idna.IDNAError, idna.check_label, u'\u4db6' + zwnj)
+
+    def test_valid_contextj_scan_is_bounded(self):
+
+        # CVE-2024-3651: a run of joiners between two dual-joining letters
+        # made each joiner rescan the whole label, taking quadratic time
+        payload = u'\u0628' + u'\u200c' * 20000 + u'\u0628'
+        start = time.time()
+        self.assertRaises(idna.IDNAError, idna.check_label, payload)
+        self.assertRaises(idna.IDNAError, idna.encode, payload)
+        self.assertLess(time.time() - start, 5.0)
+
     def test_valid_contexto(self):
 
         latin = u'\u0061'
@@ -259,6 +284,7 @@ class IDNATests(unittest.TestCase):
         self.assertRaises(idna.IDNAError, idna.decode, 'XN---------90GGLBAGAAC.AA')
         self.assertRaises(idna.IDNAError, idna.decode, 'xn---------90gglbagaac.aa')
         self.assertRaises(idna.IDNAError, idna.decode, 'xn--')
+        self.assertRaises(idna.IDNAError, idna.decode, b'xn--ukba655qaaaa14431eeaaba.c')
 
 if __name__ == '__main__':
     unittest.main()
